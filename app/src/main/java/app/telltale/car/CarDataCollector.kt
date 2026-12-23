@@ -25,6 +25,7 @@ import app.telltale.model.CarDataMapper as M
 import app.telltale.model.FieldReading
 import app.telltale.model.FieldStatus
 import app.telltale.model.Fields as F
+import java.util.Locale
 import kotlin.math.sqrt
 
 /**
@@ -48,6 +49,7 @@ class CarDataCollector(private val ctx: CarContext, private val repo: CarDataRep
     } else now()
 
     private fun <T> put(key: String, v: CarValue<T>, text: (T) -> String, numeric: (T) -> Double? = { null }, values: (T) -> List<Float>? = { null }) {
+        if (running !== this) return // a one-shot answer that arrived after the session ended
         val value = v.value
         val st = M.statusOf(v.status, value)
         repo.put(
@@ -70,6 +72,7 @@ class CarDataCollector(private val ctx: CarContext, private val repo: CarDataRep
 
     fun start() {
         stop()
+        running = this
         val api = ctx.carAppApiLevel
         if (api < 3) { repo.putStatus(F.carFields.map { it.key }, FieldStatus.UNSUPPORTED); return }
         val hw = try { ctx.getCarService(CarHardwareManager::class.java) } catch (_: Exception) {
@@ -173,7 +176,7 @@ class CarDataCollector(private val ctx: CarContext, private val repo: CarDataRep
         }
         guard(listOf(F.CAR_LOCATION), Manifest.permission.ACCESS_FINE_LOCATION) {
             val l = OnCarDataAvailableListener<CarHardwareLocation> { h ->
-                put(F.CAR_LOCATION, h.location, { "%.5f, %.5f".format(it.latitude, it.longitude) },
+                put(F.CAR_LOCATION, h.location, { "%.5f, %.5f".format(Locale.US, it.latitude, it.longitude) },
                     { if (it.hasSpeed()) it.speed.toDouble() else null },
                     { listOf(it.latitude.toFloat(), it.longitude.toFloat()) })
             }
@@ -184,9 +187,19 @@ class CarDataCollector(private val ctx: CarContext, private val repo: CarDataRep
     fun stop() {
         removers.forEach { runCatching(it) }
         removers.clear()
+        if (running === this) running = null
     }
 
     companion object {
+        @Volatile private var running: CarDataCollector? = null
+
+        /** Call after a permission was granted on the phone: reads what was refused before. Main thread only. */
+        fun retryDeniedFields() {
+            val c = running ?: return
+            val fields = c.repo.fields.value
+            if (F.carFields.any { fields[it.key]?.status == FieldStatus.NO_PERMISSION }) c.start()
+        }
+
         const val PERM_FUEL = "com.google.android.gms.permission.CAR_FUEL"
         const val PERM_SPEED = "com.google.android.gms.permission.CAR_SPEED"
         const val PERM_MILEAGE = "com.google.android.gms.permission.CAR_MILEAGE"

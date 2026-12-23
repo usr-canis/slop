@@ -76,9 +76,11 @@ fun LiveScreen() {
         Panel(Modifier.fillMaxWidth()) {
             Column {
                 Label("Speed")
-                val carMs = f.num(Fields.SPEED_DISPLAY) ?: f.num(Fields.SPEED_RAW)
+                val display = f.num(Fields.SPEED_DISPLAY)
+                val carMs = display ?: f.num(Fields.SPEED_RAW)
                 BigValue(Units.speed(carMs, imperial), su)
-                StatusLine(f, Fields.SPEED_DISPLAY)
+                if (display == null && carMs != null) Mono("Raw speed. The car does not report its displayed speed.")
+                else StatusLine(f, Fields.SPEED_DISPLAY)
                 Spacer(Modifier.height(8.dp))
                 val phone = f.num(Fields.PHONE_SPEED)
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {

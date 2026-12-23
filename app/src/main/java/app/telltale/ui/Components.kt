@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,7 +44,9 @@ fun Label(text: String, modifier: Modifier = Modifier) =
 @Composable
 fun BigValue(value: String, unit: String? = null) {
     Row(verticalAlignment = Alignment.Bottom) {
-        Text(value, style = MaterialTheme.typography.displaySmall.merge(Tabular), fontWeight = FontWeight.Medium)
+        // Shrinks rather than cutting off digits in a narrow panel or with a large font size.
+        Text(value, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.displaySmall.merge(Tabular), fontWeight = FontWeight.Medium,
+            maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = MaterialTheme.typography.displaySmall.fontSize))
         if (unit != null) Text(" $unit", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
     }
 }

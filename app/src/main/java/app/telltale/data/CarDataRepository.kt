@@ -43,6 +43,7 @@ class CarDataRepository {
     private val series = HashMap<String, ArrayDeque<FloatArray>>()
     private val lastTs = HashMap<String, Long>()
     private val rates = HashMap<String, Double>()
+    private val carKeys = Fields.carFields.map { it.key }.toSet()
 
     fun put(reading: FieldReading) {
         val now = reading.timestampMillis
@@ -77,13 +78,15 @@ class CarDataRepository {
     }
 
     fun setSession(state: SessionState) {
-        _session.value = state
+        // A new session may be a different car: forget the previous one before anything is recorded.
+        if (state == SessionState.ACTIVE) _fields.update { m -> m.filterKeys { it !in carKeys } }
         put(FieldReading(Fields.SESSION, FieldStatus.AVAILABLE, text = if (state == SessionState.ACTIVE) "Active" else "Not running"))
+        _session.value = state
     }
 
-    /** Clears car-provided values when the session ends (keeps model info for display). */
+    /** Clears car-provided values when the session ends (keeps model info for display, and the phone's own values). */
     fun clearLiveValues() {
-        val keep = setOf(Fields.MAKE, Fields.MODEL_NAME, Fields.YEAR, Fields.CONNECTION, Fields.SESSION)
+        val keep = setOf(Fields.MAKE, Fields.MODEL_NAME, Fields.YEAR, Fields.CONNECTION, Fields.SESSION, Fields.PHONE_SPEED, Fields.PHONE_LOCATION)
         _fields.update { m -> m.filterKeys { it in keep } }
         synchronized(this) { series.clear(); lastTs.clear(); rates.clear() }
     }

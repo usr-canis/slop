@@ -1,6 +1,8 @@
 # Telltale
 
-Telltale reads every piece of car data that **Android Auto** gives to apps (speed, odometer, fuel/battery, range, compass, motion sensors, location and more) and shows it on your **phone**.
+Telltale is for drivers who want to know what their car really shares with Android Auto, and to keep a record of it.
+
+It reads every piece of car data that **Android Auto** gives to apps (speed, odometer, fuel/battery, range, compass, motion sensors, location and more) and shows it on your **phone**.
 
 It also lists exactly which data your car supports, records drives, and exports them as CSV or JSON.
 
@@ -91,6 +93,8 @@ Many cars only report some of these. That's the point of the **Report** tab.
 - Exterior dimensions never work on Android Auto (Google hasn't implemented them for phones yet).
 - RPM, coolant temperature, fault codes and similar data **aren't available** through Android Auto at all.
 - The car-side session uses an "allow all hosts" validator. That's fine for a personal sideloaded app, but it would need tightening for Play Store distribution.
+- Without location permission the background service does not start, because Android requires it for this kind of service.
+- Importing skips sessions that are already on the phone. Imported sessions older than **Keep data for** are removed like any other.
 - If Android refuses to start the background service (rare), data still flows while the car screen session is open, but the lock-screen notification won't appear.
 
 ### Future options (not built)
@@ -138,6 +142,7 @@ You need Android Studio, or just JDK 21 and the Android SDK.
 ```
 ./gradlew assembleDebug testDebugUnitTest lintDebug
 ```
+The unit tests cover status handling, recording, export and import. They do not replace a test with the Desktop Head Unit or a real car.
 
 ### CI
 

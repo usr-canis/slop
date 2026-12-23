@@ -1,10 +1,12 @@
 package app.telltale.service
 
+import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.core.app.NotificationCompat
@@ -70,6 +72,10 @@ class CollectorService : LifecycleService() {
 
         /** Background starts may be refused by Android; the car session keeps working without it. */
         fun tryStart(context: Context) {
+            // A location service may not start without location access, and starting one that then fails crashes the app.
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED
+            ) return
             runCatching { ContextCompat.startForegroundService(context, Intent(context, CollectorService::class.java)) }
         }
     }

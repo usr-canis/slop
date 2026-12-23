@@ -1,10 +1,11 @@
 package app.telltale
 
-import app.telltale.data.ExportFile
 import app.telltale.data.ExportFormat
+import app.telltale.data.SamplePage
 import app.telltale.data.db.SampleEntity
 import app.telltale.data.db.SessionEntity
 import app.telltale.update.Versions
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -17,11 +18,17 @@ class ExportTest {
         SampleEntity(2, 7, 1_700_000_002_000, "profile.fuelTypes", null, "Electric, \"Other\"", "AVAILABLE"),
     )
 
+    /** One sample per page, so paging is exercised too. */
+    private val page = SamplePage { id, after -> samples.filter { it.sessionId == id && it.id > after }.take(1) }
+    private fun json(s: List<SessionEntity>) = buildString { runBlocking { ExportFormat.writeJson(this@buildString, s, now = 1, page = page) } }
+    private fun csv(s: List<SessionEntity>) = buildString { runBlocking { ExportFormat.writeCsv(this@buildString, s, page) } }
+
     @Test fun jsonRoundTrip() {
-        val file = ExportFormat.build(listOf(session to samples), now = 1)
-        val back = ExportFormat.fromJson(ExportFormat.toJson(file))
-        assertEquals(file, back)
-        val (s, sa) = ExportFormat.toEntities(back.sessions.single())
+        val back = ExportFormat.fromJson(json(listOf(session, session.copy(id = 8, startedAt = 5, endedAt = null))))
+        assertEquals(1L, back.exportedAt)
+        assertEquals(listOf(2, 0), back.sessions.map { it.samples.size })
+        assertEquals(5L, ExportFormat.toEntities(back.sessions[1]).first.endedAt) // never imported as "still connected"
+        val (s, sa) = ExportFormat.toEntities(back.sessions.first())
         assertEquals(0L, s.id) // ids are reassigned on import
         assertEquals("EV6", s.model)
         assertEquals(2, sa.size)
@@ -34,7 +41,7 @@ class ExportTest {
     }
 
     @Test fun csvHasHeaderAndEscapes() {
-        val csv = ExportFormat.toCsv(ExportFormat.build(listOf(session to samples), now = 1))
+        val csv = csv(listOf(session))
         val lines = csv.trimEnd().lines()
         assertEquals(ExportFormat.CSV_HEADER, lines[0])
         assertEquals(3, lines.size)
@@ -45,8 +52,8 @@ class ExportTest {
     }
 
     @Test fun emptyExport() {
-        val f = ExportFile(exportedAt = 0, sessions = emptyList())
-        assertEquals(ExportFormat.CSV_HEADER + "\n", ExportFormat.toCsv(f))
+        assertEquals(ExportFormat.CSV_HEADER + "\n", csv(emptyList()))
+        assertTrue(ExportFormat.fromJson(json(emptyList())).sessions.isEmpty())
     }
 
     @Test fun versionComparison() {
@@ -64,5 +71,6 @@ class ExportTest {
         assertEquals("v1.2.0", r.tag)
         assertEquals("https://b.apk", r.apkUrl)
         assertEquals("Notes", r.notes)
+        assertEquals("", Versions.parseRelease("""{"tag_name":"v1","body":null,"name":null}""").notes)
     }
 }

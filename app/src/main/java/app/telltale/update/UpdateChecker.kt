@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -38,8 +39,8 @@ object Versions {
         val tag = o["tag_name"]?.jsonPrimitive?.content ?: error("No tag in release")
         return ReleaseInfo(
             tag = tag,
-            name = o["name"]?.jsonPrimitive?.content ?: tag,
-            notes = o["body"]?.jsonPrimitive?.content ?: "",
+            name = o["name"]?.jsonPrimitive?.contentOrNull ?: tag,
+            notes = o["body"]?.jsonPrimitive?.contentOrNull ?: "",
             apkUrl = apk,
             pageUrl = o["html_url"]?.jsonPrimitive?.content ?: "",
         )
@@ -85,6 +86,7 @@ class UpdateChecker(private val context: Context, private val repo: String) {
                     o.write(buf, 0, n); done += n
                     if (total > 0) onProgress(done.toFloat() / total)
                 }
+                if (total > 0 && done != total) error("The download was cut off. Try again.")
             }
         }
         c.disconnect()

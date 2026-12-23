@@ -55,7 +55,9 @@ interface TelltaleDao {
     @Insert suspend fun insertSamples(s: List<SampleEntity>)
 
     @Query("UPDATE sessions SET endedAt = :end WHERE id = :id") suspend fun endSession(id: Long, end: Long)
-    @Query("UPDATE sessions SET endedAt = startedAt WHERE endedAt IS NULL") suspend fun closeDangling()
+    /** Ends sessions left open when the app was killed at their last recorded sample. */
+    @Query("UPDATE sessions SET endedAt = MAX(startedAt, COALESCE((SELECT MAX(t) FROM samples WHERE sessionId = sessions.id), startedAt)) WHERE endedAt IS NULL")
+    suspend fun closeDangling()
     @Query("UPDATE sessions SET make = :make, model = :model, year = :year WHERE id = :id")
     suspend fun setModel(id: Long, make: String?, model: String?, year: Int?)
     @Query("UPDATE sessions SET hostPackage = :pkg, carApiLevel = :api, connectionType = :conn WHERE id = :id")
@@ -65,10 +67,16 @@ interface TelltaleDao {
     fun sessions(): Flow<List<SessionWithCount>>
 
     @Query("SELECT * FROM sessions ORDER BY startedAt") suspend fun allSessions(): List<SessionEntity>
-    @Query("SELECT * FROM samples WHERE sessionId = :id ORDER BY t") suspend fun samples(id: Long): List<SampleEntity>
+    @Query("SELECT COUNT(*) FROM sessions WHERE startedAt = :startedAt") suspend fun countStartedAt(startedAt: Long): Int
+    /** The next samples in recorded order; a long recording does not fit in memory. */
+    @Query("SELECT * FROM samples WHERE sessionId = :id AND id > :after ORDER BY id LIMIT :limit")
+    suspend fun samplesAfter(id: Long, after: Long, limit: Int): List<SampleEntity>
 
-    @Query("SELECT t, value FROM samples WHERE `key` = :key AND value IS NOT NULL AND t >= :since ORDER BY t")
+    /** One point per minute (the last one), which is plenty for the history charts. */
+    @Query("SELECT MAX(t) AS t, value FROM samples WHERE `key` = :key AND value IS NOT NULL AND t >= :since GROUP BY t / 60000 ORDER BY t")
     fun series(key: String, since: Long): Flow<List<TimePoint>>
+    @Query("SELECT value FROM samples WHERE `key` IN (:keys) AND value IS NOT NULL ORDER BY t DESC LIMIT 1")
+    fun lastValue(keys: List<String>): Flow<Double?>
 
     @Query("DELETE FROM sessions WHERE startedAt < :cutoff") suspend fun deleteOlderThan(cutoff: Long)
     @Query("DELETE FROM sessions") suspend fun deleteAll()

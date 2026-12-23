@@ -31,7 +31,7 @@ fun RawScreen() {
             val r = f[d.key]
             Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Mono(d.key, color = MaterialTheme.colorScheme.onSurface)
+                    Mono(d.key, Modifier.weight(1f).padding(end = 8.dp), color = MaterialTheme.colorScheme.onSurface)
                     StatusPill(r?.status ?: FieldStatus.WAITING)
                 }
                 Text(r?.text ?: "—", style = MaterialTheme.typography.bodyMedium.merge(Tabular))

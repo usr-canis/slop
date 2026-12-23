@@ -8,11 +8,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -32,10 +34,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import app.telltale.BuildConfig
 import app.telltale.TelltaleApp
 import app.telltale.data.ExportFormat
+import app.telltale.data.SamplePage
 import app.telltale.model.UnitPref
 import app.telltale.update.ReleaseInfo
 import app.telltale.update.UpdateChecker
@@ -54,19 +58,22 @@ fun SettingsScreen() {
     var update by remember { mutableStateOf<UpdateUi?>(null) }
 
     val exportCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
-        if (uri != null) scope.launch { toast(ctx, runIo { write(ctx, uri, ExportFormat.toCsv(buildExport())); "Exported CSV" }) }
+        if (uri != null) scope.launch { toast(ctx, runIo { export(ctx, uri) { ExportFormat.writeCsv(it, allSessions(), samplePage) }; "Exported CSV" }) }
     }
     val exportJson = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri != null) scope.launch { toast(ctx, runIo { write(ctx, uri, ExportFormat.toJson(buildExport())); "Exported JSON" }) }
+        if (uri != null) scope.launch { toast(ctx, runIo { export(ctx, uri) { ExportFormat.writeJson(it, allSessions(), page = samplePage) }; "Exported JSON" }) }
     }
     val importJson = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             toast(ctx, runIo {
-                val text = ctx.contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() }
-                val file = ExportFormat.fromJson(text)
+                val file = ctx.contentResolver.openInputStream(uri)!!.buffered().use { ExportFormat.fromJson(it) }
                 val dao = TelltaleApp.graph.db.dao()
-                file.sessions.forEach { val (se, sa) = ExportFormat.toEntities(it); dao.importSession(se, sa) }
-                "Imported ${file.sessions.size} sessions"
+                val new = file.sessions.filter { dao.countStartedAt(it.startedAt) == 0 }
+                new.forEach { val (se, sa) = ExportFormat.toEntities(it); dao.importSession(se, sa) }
+                val known = file.sessions.size - new.size
+                val expired = s.retentionDays > 0 && new.any { it.startedAt < System.currentTimeMillis() - s.retentionDays * 86_400_000L }
+                "Imported ${new.size} sessions" + (if (known > 0) ", $known were already here" else "") +
+                    if (expired) ". Some are older than ${s.retentionDays} days and will be removed: choose a longer “Keep data for” to keep them." else ""
             })
         }
     }
@@ -75,12 +82,15 @@ fun SettingsScreen() {
         SectionTitle("Recording")
         Panel(Modifier.fillMaxWidth()) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column(Modifier.weight(1f)) {
+                Row(
+                    Modifier.fillMaxWidth().toggleable(s.recording, role = Role.Switch) { v -> scope.launch { store.setRecording(v) } },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
                         Text("Record data while connected")
                         Mono("Stored only on this phone")
                     }
-                    Switch(checked = s.recording, onCheckedChange = { v -> scope.launch { store.setRecording(v) } })
+                    Switch(checked = s.recording, onCheckedChange = null, modifier = Modifier.heightIn(min = 48.dp))
                 }
                 Label("Sample rate (per field)")
                 Chips(listOf(200L to "5/s", 1000L to "1/s", 5000L to "every 5 s", 10000L to "every 10 s"), s.sampleIntervalMs) { v -> scope.launch { store.setInterval(v) } }
@@ -97,7 +107,7 @@ fun SettingsScreen() {
         SectionTitle("Data")
         Panel(Modifier.fillMaxWidth()) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { exportCsv.launch("telltale-export.csv") }) { Text("Export CSV") }
                     OutlinedButton(onClick = { exportJson.launch("telltale-export.json") }) { Text("Export JSON") }
                 }
@@ -129,7 +139,7 @@ fun SettingsScreen() {
                 Mono("Reads car data via Android Auto (Car App Library 1.7.0) and shows it on your phone.")
                 Mono("Source: github.com/${BuildConfig.GITHUB_REPO}")
                 if (!BuildConfig.RELEASE_KEY) Mono("Preview build: signed with a temporary key.", color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = { (ctx as? app.telltale.MainActivity)?.requestPermissions() }) { Text("Re-request permissions") }
+                TextButton(onClick = { (ctx as? app.telltale.MainActivity)?.requestPermissions(byUser = true) }) { Text("Re-request permissions") }
             }
         }
     }
@@ -138,7 +148,7 @@ fun SettingsScreen() {
         onDismissRequest = { confirmDelete = false },
         title = { Text("Delete all data?") },
         text = { Text("All recorded sessions and samples on this phone will be removed. This cannot be undone.") },
-        confirmButton = { TextButton(onClick = { confirmDelete = false; scope.launch { runIo { TelltaleApp.graph.db.dao().deleteAll(); "" }; toast(ctx, "Deleted") } }) { Text("Delete") } },
+        confirmButton = { TextButton(onClick = { confirmDelete = false; scope.launch { toast(ctx, runIo { TelltaleApp.graph.recorder.deleteAll(); "Deleted" }) } }) { Text("Delete") } },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
     )
 
@@ -197,17 +207,16 @@ private fun <T> Chips(options: List<Pair<T, String>>, selected: T, onSelect: (T)
     }
 }
 
-private suspend fun buildExport() = run {
-    val dao = TelltaleApp.graph.db.dao()
-    ExportFormat.build(dao.allSessions().map { it to dao.samples(it.id) })
-}
+private suspend fun allSessions() = TelltaleApp.graph.db.dao().allSessions()
+private val samplePage = SamplePage { session, after -> TelltaleApp.graph.db.dao().samplesAfter(session, after, 1000) }
 
-private fun write(ctx: Context, uri: Uri, text: String) {
-    ctx.contentResolver.openOutputStream(uri, "wt")!!.bufferedWriter().use { it.write(text) }
+private suspend fun export(ctx: Context, uri: Uri, write: suspend (Appendable) -> Unit) {
+    TelltaleApp.graph.recorder.flush()
+    ctx.contentResolver.openOutputStream(uri, "wt")!!.bufferedWriter().use { write(it) }
 }
 
 private suspend fun runIo(block: suspend () -> String): String = withContext(Dispatchers.IO) {
-    try { block() } catch (e: Exception) { "Failed: ${e.message}" }
+    try { block() } catch (e: Exception) { "Failed: ${e.message}" } catch (_: OutOfMemoryError) { "Failed: this file is too large for this phone" }
 }
 
-private fun toast(ctx: Context, msg: String) { if (msg.isNotEmpty()) Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show() }
+private fun toast(ctx: Context, msg: String) { if (msg.isNotEmpty()) Toast.makeText(ctx, msg, if (msg.length > 40) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show() }

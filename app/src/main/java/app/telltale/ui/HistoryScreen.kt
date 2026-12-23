@@ -26,7 +26,9 @@ import java.util.Date
 fun HistoryScreen() {
     val dao = TelltaleApp.graph.db.dao()
     val settings = rememberSettings()
-    val imperial = Units.imperial(settings.units, null)
+    // "Follow car" uses the unit the car last reported.
+    val carUnit by remember { dao.lastValue(listOf(Fields.SPEED_UNIT, Fields.ODOMETER_UNIT)) }.collectAsStateWithLifecycle(null)
+    val imperial = Units.imperial(settings.units, carUnit?.toInt())
     val since = remember { System.currentTimeMillis() - 90L * 86_400_000 }
     val sessions by dao.sessions().collectAsStateWithLifecycle(emptyList())
     val odo by remember { dao.series(Fields.ODOMETER, since) }.collectAsStateWithLifecycle(emptyList())
