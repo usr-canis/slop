@@ -8,6 +8,8 @@ import app.telltale.model.Fields
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -66,11 +68,11 @@ class Recorder(
         }
         scope.launch {
             dao.closeDangling() // first, so that it can never close the session started below
-            repo.session.collect { st ->
+            combine(repo.session, repo.carNearby, ::loggingActive).distinctUntilChanged().collect { active ->
                 lock.withLock {
-                    if (st == SessionState.ACTIVE && sessionId == null) {
+                    if (active && sessionId == null) {
                         beginLocked()
-                    } else if (st == SessionState.NONE && sessionId != null) {
+                    } else if (!active && sessionId != null) {
                         flushLocked()
                         dao.endSession(sessionId!!, System.currentTimeMillis())
                         sessionId = null
@@ -94,7 +96,8 @@ class Recorder(
 
     private suspend fun beginLocked() {
         sampler.reset()
-        sessionId = dao.insertSession(SessionEntity(startedAt = System.currentTimeMillis(), connectionType = repo.connection.value.label))
+        val type = if (repo.session.value == SessionState.ACTIVE) repo.connection.value.label else "Bluetooth (phone data)"
+        sessionId = dao.insertSession(SessionEntity(startedAt = System.currentTimeMillis(), connectionType = type))
         recordCurrent()
     }
 
